@@ -218,7 +218,8 @@ const editor=document.querySelector('#maskEditor'),editCanvas=document.querySele
 let editing=-1,maskHistory=[],painting=false,lastPoint=null,originalPixels=null,initialPixels=null;
 const editCtx=editCanvas.getContext('2d',{colorSpace:'srgb'});
 const editMask=document.createElement('canvas'),maskCtx=editMask.getContext('2d');
-function redrawMask(){if(!originalPixels)return;const {im,x,y,w,h,ox,oy}=originalPixels;editCtx.clearRect(0,0,editCanvas.width,editCanvas.height);editCtx.drawImage(im,x,y,w,h,ox,oy,w,h);editCtx.save();editCtx.globalCompositeOperation='destination-in';editCtx.drawImage(editMask,0,0);editCtx.restore();}
+function drawMaskedRegion(ctx,mask,region){const {im,x,y,w,h,ox,oy}=region;ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);ctx.drawImage(im,x,y,w,h,ox,oy,w,h);ctx.save();ctx.globalCompositeOperation='destination-in';ctx.drawImage(mask,0,0);ctx.restore();}
+function redrawMask(){if(originalPixels)drawMaskedRegion(editCtx,editMask,originalPixels);}
 function maskSnapshot(){const c=document.createElement('canvas');c.width=editCanvas.width;c.height=editCanvas.height;c.getContext('2d').drawImage(editMask,0,0);return c;}
 function restoreSnapshot(c){if(!c)return;maskCtx.clearRect(0,0,editMask.width,editMask.height);maskCtx.drawImage(c,0,0);redrawMask();}
 brush.oninput=()=>brushValue.textContent=brush.value+' px';
@@ -257,7 +258,7 @@ editCanvas.addEventListener('pointerup',endPointer);editCanvas.addEventListener(
 undoButton.onclick=()=>{if(maskHistory.length)restoreSnapshot(maskHistory.pop());undoButton.disabled=!maskHistory.length};
 document.querySelector('#resetMask').onclick=()=>{remember();restoreSnapshot(initialPixels)};
 document.querySelector('#cancelMask').onclick=()=>editor.close();
-document.querySelector('#applyMask').onclick=async()=>{if(editing<0)return;const i=editing,item=images[i];item.visibilityMask=maskSnapshot();const result=document.createElement('canvas');result.width=editCanvas.width;result.height=editCanvas.height;result.getContext('2d',{colorSpace:'srgb'}).drawImage(editCanvas,0,0);item.canvas.replaceWith(result);item.canvas=result;item.blob=await png(result);const preview=item.preview;if(preview?.dataset.url){URL.revokeObjectURL(preview.dataset.url);delete preview.dataset.url;preview.removeAttribute('src');preview.hidden=true}editor.close();status.textContent='透過修正を反映しました。PNG・GIFは修正後の画像で保存されます。'};
+document.querySelector('#applyMask').onclick=async()=>{if(editing<0)return;const i=editing,item=images[i];item.visibilityMask=maskSnapshot();const result=document.createElement('canvas');result.width=editCanvas.width;result.height=editCanvas.height;drawMaskedRegion(result.getContext('2d',{colorSpace:'srgb'}),item.visibilityMask,item.sourceRegion);item.canvas.replaceWith(result);item.canvas=result;item.blob=await png(result);const preview=item.preview;if(preview?.dataset.url){URL.revokeObjectURL(preview.dataset.url);delete preview.dataset.url;preview.removeAttribute('src');preview.hidden=true}editor.close();status.textContent='透過修正を反映しました。PNG・GIFは修正後の画像で保存されます。'};
 editor.addEventListener('close',()=>{editing=-1;endStroke();maskHistory=[];originalPixels=null;initialPixels=null});
 
 </script>
