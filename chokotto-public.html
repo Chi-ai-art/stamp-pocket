@@ -209,32 +209,33 @@ gifAll.onclick=async()=>{const settings=activeImages().map(item=>({...item}));if
 
 const editor=document.querySelector('#maskEditor'),editCanvas=document.querySelector('#editCanvas'),brush=document.querySelector('#brush'),brushValue=document.querySelector('#brushValue'),editMode=document.querySelector('#editMode'),undoButton=document.querySelector('#undoMask');
 let editing=-1,maskHistory=[],painting=false,lastPoint=null,originalPixels=null,initialPixels=null;
-const editCtx=editCanvas.getContext('2d',{willReadFrequently:true});
+const editCtx=editCanvas.getContext('2d');
+function maskSnapshot(){const c=document.createElement('canvas');c.width=editCanvas.width;c.height=editCanvas.height;c.getContext('2d').drawImage(editCanvas,0,0);return c;}
+function restoreSnapshot(c){if(!c)return;editCtx.clearRect(0,0,editCanvas.width,editCanvas.height);editCtx.drawImage(c,0,0);}
 brush.oninput=()=>brushValue.textContent=brush.value+' px';
 function openMask(i){
  editing=i;const item=images[i];editCanvas.width=item.canvas.width;editCanvas.height=item.canvas.height;
  editCtx.drawImage(item.canvas,0,0);
- initialPixels=editCtx.getImageData(0,0,editCanvas.width,editCanvas.height);
- originalPixels=item.canvas.original.getContext('2d',{willReadFrequently:true}).getImageData(0,0,editCanvas.width,editCanvas.height);
+ initialPixels=maskSnapshot();
+ originalPixels=item.canvas.original;
  document.querySelector('#editTitle').textContent=item.name.replace(/\.png$/,'')+' の透過修正';
  maskHistory=[];undoButton.disabled=true;painting=false;lastPoint=null;editor.showModal();
 }
-function remember(){maskHistory.push(editCtx.getImageData(0,0,editCanvas.width,editCanvas.height));if(maskHistory.length>20)maskHistory.shift();undoButton.disabled=false}
+function remember(){maskHistory.push(maskSnapshot());if(maskHistory.length>20)maskHistory.shift();undoButton.disabled=false}
 function point(e){const r=editCanvas.getBoundingClientRect();return [(e.clientX-r.left-editCanvas.clientLeft)*editCanvas.width/Math.max(1,editCanvas.clientWidth),(e.clientY-r.top-editCanvas.clientTop)*editCanvas.height/Math.max(1,editCanvas.clientHeight)]}
+// Draw the original canvas directly to avoid mobile pixel channel conversions.
 function stroke(a,b){
+ if(!originalPixels)return;
  const radius=Number(brush.value)/2,w=editCanvas.width,h=editCanvas.height;
- const x0=Math.max(0,Math.floor(Math.min(a[0],b[0])-radius)),x1=Math.min(w,Math.ceil(Math.max(a[0],b[0])+radius+1));
- const y0=Math.max(0,Math.floor(Math.min(a[1],b[1])-radius)),y1=Math.min(h,Math.ceil(Math.max(a[1],b[1])+radius+1));
- if(x1<=x0||y1<=y0)return;
- const p=editCtx.getImageData(x0,y0,x1-x0,y1-y0),dx=b[0]-a[0],dy=b[1]-a[1],len=dx*dx+dy*dy;
- for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
- const t=len?Math.max(0,Math.min(1,((x+.5-a[0])*dx+(y+.5-a[1])*dy)/len)):0;
- if((x+.5-a[0]-t*dx)**2+(y+.5-a[1]-t*dy)**2>radius*radius)continue;
- const k=((y-y0)*(x1-x0)+x-x0)*4,j=(y*w+x)*4;
- if(editMode.value==='restore'){p.data[k]=originalPixels.data[j];p.data[k+1]=originalPixels.data[j+1];p.data[k+2]=originalPixels.data[j+2];p.data[k+3]=originalPixels.data[j+3]}
- else p.data[k+3]=0;
- }
- editCtx.putImageData(p,x0,y0);
+ const dx=b[0]-a[0],dy=b[1]-a[1],angle=Math.atan2(dy,dx);
+ editCtx.save();
+ editCtx.beginPath();
+ if(dx===0&&dy===0){editCtx.arc(a[0],a[1],radius,0,Math.PI*2);}
+ else{editCtx.arc(b[0],b[1],radius,angle-Math.PI/2,angle+Math.PI/2);editCtx.arc(a[0],a[1],radius,angle+Math.PI/2,angle+Math.PI*1.5);}
+ editCtx.closePath();editCtx.clip();
+ editCtx.clearRect(0,0,w,h);
+ if(editMode.value==='restore')editCtx.drawImage(originalPixels,0,0);
+ editCtx.restore();
 }
 // Dedicated touch handling for mobile browsers.
 let activeTouch=null,activePointer=null;
@@ -250,8 +251,8 @@ editCanvas.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'||e.butt
 editCanvas.addEventListener('pointermove',e=>{if(e.pointerId===activePointer)moveStroke(e)});
 function endPointer(e){if(e.pointerId===activePointer)endStroke()}
 editCanvas.addEventListener('pointerup',endPointer);editCanvas.addEventListener('pointercancel',endPointer);editCanvas.addEventListener('lostpointercapture',endPointer);
-undoButton.onclick=()=>{if(maskHistory.length)editCtx.putImageData(maskHistory.pop(),0,0);undoButton.disabled=!maskHistory.length};
-document.querySelector('#resetMask').onclick=()=>{remember();editCtx.putImageData(initialPixels,0,0)};
+undoButton.onclick=()=>{if(maskHistory.length)restoreSnapshot(maskHistory.pop());undoButton.disabled=!maskHistory.length};
+document.querySelector('#resetMask').onclick=()=>{remember();restoreSnapshot(initialPixels)};
 document.querySelector('#cancelMask').onclick=()=>editor.close();
 document.querySelector('#applyMask').onclick=async()=>{if(editing<0)return;const i=editing,item=images[i],ctx=item.canvas.getContext('2d');ctx.clearRect(0,0,item.canvas.width,item.canvas.height);ctx.drawImage(editCanvas,0,0);item.blob=await png(item.canvas);const preview=item.preview;if(preview?.dataset.url){URL.revokeObjectURL(preview.dataset.url);delete preview.dataset.url;preview.removeAttribute('src');preview.hidden=true}editor.close();status.textContent='透過修正を反映しました。PNG・GIFは修正後の画像で保存されます。'};
 editor.addEventListener('close',()=>{editing=-1;endStroke();maskHistory=[];originalPixels=null;initialPixels=null});
